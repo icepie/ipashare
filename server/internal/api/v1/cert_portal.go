@@ -11,6 +11,7 @@ import (
 	"ipashare/pkg/ipa"
 	"ipashare/pkg/sign"
 	"net/http"
+	"net/url"
 	"strings"
 	"text/template"
 
@@ -56,21 +57,40 @@ const certMobileConfigTemp = `<?xml version="1.0" encoding="UTF-8"?>
 
 // Entry 展示自助领证书入口页 (/cert)
 func (cp CertPortal) Entry(c *gin.Context) {
+	u, p := svc.ParseCertCredentials(c.Query("u"), c.Query("p"), c.Query("code"))
 	c.HTML(http.StatusOK, "cert_entry.tmpl", gin.H{
-		"NeedCode": strings.TrimSpace(conf.Server.CertKey) != "",
-		"Code":     strings.TrimSpace(c.Query("code")),
+		"Username": u,
+		"Password": p,
 		"ErrMsg":   strings.TrimSpace(c.Query("err")),
 	})
 }
 
-// MobileConfig 校验口令后下发获取 UDID 的描述文件
+// MobileConfig 校验后台「密钥管理」限次口令（或可选静态口令）后下发描述文件
 func (cp CertPortal) MobileConfig(c *gin.Context) {
-	code := c.Query("code")
-	if !svc.ValidateCertKey(code) {
-		c.Redirect(http.StatusFound, "/cert?err=访问口令错误，请向管理员确认")
-		return
+	var certSvc svc.CertPortal
+	cp.MakeContext(c).MakeService(&certSvc.Service)
+
+	u, p := svc.ParseCertCredentials(c.Query("u"), c.Query("p"), c.Query("code"))
+
+	var (
+		authKey  string
+		username string
+		isStatic bool
+	)
+
+	if u == "" && svc.ValidateStaticCertKey(p) {
+		isStatic = true
+	} else {
+		key, ak, err := certSvc.VerifyManagedKey(u, p)
+		if err != nil {
+			c.Redirect(http.StatusFound, "/cert?u="+url.QueryEscape(u)+"&err="+url.QueryEscape(err.Error()))
+			return
+		}
+		authKey = ak
+		username = key.Username
 	}
-	token, err := svc.CreateUDIDToken()
+
+	token, err := svc.CreateUDIDToken(authKey, username, isStatic)
 	if cp.HasErr(err) {
 		return
 	}
@@ -92,10 +112,11 @@ func (cp CertPortal) MobileConfig(c *gin.Context) {
 	_, _ = c.Writer.Write(sign.MobileConfig(buf.Bytes()))
 }
 
-// UDIDCallback Apple 描述文件回调：绑定 UDID、生成证书并重定向到结果页
+// UDIDCallback Apple 描述文件回调：扣减一次口令次数、绑定 UDID、生成证书并重定向到结果页
 func (cp CertPortal) UDIDCallback(c *gin.Context) {
 	token := c.Param("token")
-	if !svc.ConsumeUDIDToken(token) {
+	entry, ok := svc.ConsumeUDIDToken(token)
+	if !ok {
 		c.String(http.StatusForbidden, "链接已失效或已使用，请重新返回入口页获取")
 		return
 	}
@@ -114,10 +135,23 @@ func (cp CertPortal) UDIDCallback(c *gin.Context) {
 		return
 	}
 
+	// 原子预扣 1 次可用次数；若后续 Apple API 失败则自动退回
+	if !entry.IsStaticKey {
+		if _, err := certSvc.ReserveManagedKey(entry.KeyAuthKey); err != nil {
+			c.String(http.StatusForbidden, err.Error())
+			return
+		}
+	}
+
 	bundle, err := certSvc.ProvisionForUDID(udid)
-	if cp.HasErr(err) {
+	if err != nil {
+		if !entry.IsStaticKey {
+			certSvc.RefundManagedKey(entry.KeyAuthKey)
+		}
+		cp.HasErr(err)
 		return
 	}
+
 	c.Redirect(
 		http.StatusMovedPermanently,
 		fmt.Sprintf("%s/api/v1/cert/result/%s", conf.Server.URL, bundle.BundleUUID),
@@ -135,17 +169,17 @@ func (cp CertPortal) Result(c *gin.Context) {
 		return
 	}
 	c.HTML(http.StatusOK, "cert_result.tmpl", gin.H{
-		"BundleUUID":         bundle.BundleUUID,
-		"UDID":               bundle.UDID,
-		"P12Password":        bundle.P12Password,
-		"HasFeather":         bundle.FeatherProfileUUID != "",
-		"FeatherName":        bundle.FeatherName,
-		"FeatherVersion":     bundle.FeatherVersion,
-		"P12URL":             fmt.Sprintf("%s/api/v1/cert/file/%s/p12", conf.Server.URL, bundle.BundleUUID),
-		"ProvisionURL":       fmt.Sprintf("%s/api/v1/cert/file/%s/mobileprovision", conf.Server.URL, bundle.BundleUUID),
-		"ZipURL":             fmt.Sprintf("%s/api/v1/cert/file/%s/zip", conf.Server.URL, bundle.BundleUUID),
-		"StatusURL":          fmt.Sprintf("%s/api/v1/cert/status/%s", conf.Server.URL, bundle.BundleUUID),
-		"ExpiresAt":          bundle.ExpiresAt.Format("15:04:05"),
+		"BundleUUID":     bundle.BundleUUID,
+		"UDID":           bundle.UDID,
+		"P12Password":    bundle.P12Password,
+		"HasFeather":     bundle.FeatherProfileUUID != "",
+		"FeatherName":    bundle.FeatherName,
+		"FeatherVersion": bundle.FeatherVersion,
+		"P12URL":         fmt.Sprintf("%s/api/v1/cert/file/%s/p12", conf.Server.URL, bundle.BundleUUID),
+		"ProvisionURL":   fmt.Sprintf("%s/api/v1/cert/file/%s/mobileprovision", conf.Server.URL, bundle.BundleUUID),
+		"ZipURL":         fmt.Sprintf("%s/api/v1/cert/file/%s/zip", conf.Server.URL, bundle.BundleUUID),
+		"StatusURL":      fmt.Sprintf("%s/api/v1/cert/status/%s", conf.Server.URL, bundle.BundleUUID),
+		"ExpiresAt":      bundle.ExpiresAt.Format("15:04:05"),
 	})
 }
 
@@ -223,14 +257,14 @@ func (cp CertPortal) AdminExport(c *gin.Context) {
 		return
 	}
 	cp.OK(gin.H{
-		"bundle_uuid":     bundle.BundleUUID,
-		"udid":            bundle.UDID,
-		"p12_password":    bundle.P12Password,
-		"result_url":      fmt.Sprintf("%s/api/v1/cert/result/%s", conf.Server.URL, bundle.BundleUUID),
-		"p12_url":         fmt.Sprintf("%s/api/v1/cert/file/%s/p12", conf.Server.URL, bundle.BundleUUID),
-		"provision_url":   fmt.Sprintf("%s/api/v1/cert/file/%s/mobileprovision", conf.Server.URL, bundle.BundleUUID),
-		"zip_url":         fmt.Sprintf("%s/api/v1/cert/file/%s/zip", conf.Server.URL, bundle.BundleUUID),
-		"has_feather":     bundle.FeatherProfileUUID != "",
-		"expires_at":      bundle.ExpiresAt,
+		"bundle_uuid":   bundle.BundleUUID,
+		"udid":          bundle.UDID,
+		"p12_password":  bundle.P12Password,
+		"result_url":    fmt.Sprintf("%s/api/v1/cert/result/%s", conf.Server.URL, bundle.BundleUUID),
+		"p12_url":       fmt.Sprintf("%s/api/v1/cert/file/%s/p12", conf.Server.URL, bundle.BundleUUID),
+		"provision_url": fmt.Sprintf("%s/api/v1/cert/file/%s/mobileprovision", conf.Server.URL, bundle.BundleUUID),
+		"zip_url":       fmt.Sprintf("%s/api/v1/cert/file/%s/zip", conf.Server.URL, bundle.BundleUUID),
+		"has_feather":   bundle.FeatherProfileUUID != "",
+		"expires_at":    bundle.ExpiresAt,
 	})
 }

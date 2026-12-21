@@ -26,13 +26,13 @@
     input[type="text"], input[type="password"] {
       width: 100%; padding: 12px 14px; font-size: 15px;
       border: 1px solid #d2d2d7; border-radius: 12px; outline: none;
-      margin-bottom: 16px;
+      margin-bottom: 14px;
     }
     input:focus { border-color: #0071e3; }
     button {
       width: 100%; padding: 14px; font-size: 16px; font-weight: 600;
       color: #fff; background: #0071e3; border: none; border-radius: 12px;
-      cursor: pointer;
+      cursor: pointer; margin-top: 4px;
     }
     button:active { opacity: 0.85; }
     .steps {
@@ -45,17 +45,17 @@
 <body>
   <div class="card">
     <h1>iOS 自助绑定 &amp; 领取证书</h1>
-    <p class="sub">请使用 iPhone 自带 <b>Safari 浏览器</b>打开本页。完成绑定后将自动为你准备 <b>Feather 签名器</b> 与专属 <b>Ad Hoc 证书</b>。</p>
+    <p class="sub">请使用 iPhone 自带 <b>Safari 浏览器</b>打开本页，输入管理员分配的专属口令（限次有效，用完即止）。</p>
 
     {{ if .ErrMsg }}
     <div class="alert">{{ .ErrMsg }}</div>
     {{ end }}
 
     <form action="/api/v1/cert/mobileconfig" method="GET">
-      {{ if .NeedCode }}
-      <label for="code">访问口令</label>
-      <input id="code" name="code" type="text" value="{{ .Code }}" placeholder="请输入管理员提供的访问口令" required autocomplete="off" />
-      {{ end }}
+      <label for="u">口令账号</label>
+      <input id="u" name="u" type="text" value="{{ .Username }}" placeholder="请输入管理员给你的口令账号" required autocomplete="off" />
+      <label for="p">口令密码</label>
+      <input id="p" name="p" type="text" value="{{ .Password }}" placeholder="请输入管理员给你的口令密码" required autocomplete="off" />
       <button type="submit">第一步：获取设备 UDID 并绑定</button>
     </form>
 

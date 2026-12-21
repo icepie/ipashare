@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"crypto/rand"
 	"crypto/subtle"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -43,19 +44,28 @@ type CertBundle struct {
 	ExpiresAt          time.Time `json:"expires_at"`
 }
 
+type certTokenEntry struct {
+	ExpiresAt   time.Time
+	KeyAuthKey  string
+	KeyUsername string
+	IsStaticKey bool
+}
+
 var (
 	certTokenMu sync.Mutex
-	certTokens  = make(map[string]time.Time)
+	certTokens  = make(map[string]certTokenEntry)
+
+	certKeyDeductMu sync.Mutex
 
 	certBundleMu sync.RWMutex
 	certBundles  = make(map[string]*CertBundle)
 )
 
-// ValidateCertKey 校验自助领证书页的访问口令
-func ValidateCertKey(provided string) bool {
+// ValidateStaticCertKey 校验可选的静态备用口令（仅当 SERVER_CERTKEY 非空时生效）
+func ValidateStaticCertKey(provided string) bool {
 	expected := strings.TrimSpace(conf.Server.CertKey)
 	if expected == "" {
-		return true
+		return false
 	}
 	provided = strings.TrimSpace(provided)
 	if len(provided) != len(expected) {
@@ -64,8 +74,74 @@ func ValidateCertKey(provided string) bool {
 	return subtle.ConstantTimeCompare([]byte(provided), []byte(expected)) == 1
 }
 
+// ParseCertCredentials 支持 "username" + "password" 或单字段 "username:password"
+func ParseCertCredentials(username, password, combined string) (string, string) {
+	u := strings.TrimSpace(username)
+	p := strings.TrimSpace(password)
+	if u == "" && p == "" && strings.TrimSpace(combined) != "" {
+		c := strings.TrimSpace(combined)
+		if idx := strings.Index(c, ":"); idx > 0 {
+			u = strings.TrimSpace(c[:idx])
+			p = strings.TrimSpace(c[idx+1:])
+		} else {
+			p = c
+		}
+	}
+	return u, p
+}
+
+func makeBasicAuthKey(username, password string) string {
+	return "Basic " + base64.StdEncoding.EncodeToString([]byte(username+":"+password))
+}
+
+// VerifyManagedKey 校验后台「密钥管理」中的限次/一次性口令（不扣减，仅校验有效且剩余次数 > 0）
+func (c *CertPortal) VerifyManagedKey(username, password string) (*model.Key, string, error) {
+	if username == "" || password == "" {
+		return nil, "", errors.New("请输入有效的口令账号和密码")
+	}
+	authKey := makeBasicAuthKey(username, password)
+	key, err := c.store.Key.Query(authKey)
+	if err != nil || key == nil {
+		return nil, "", errors.New("口令账号或密码错误")
+	}
+	if key.Num <= 0 {
+		return nil, "", errors.New("该口令可用次数已用完，请联系管理员获取新口令")
+	}
+	return key, authKey, nil
+}
+
+// ReserveManagedKey 原子检查并预扣 1 次可用次数（防止并发双花）
+func (c *CertPortal) ReserveManagedKey(authKey string) (string, error) {
+	certKeyDeductMu.Lock()
+	defer certKeyDeductMu.Unlock()
+
+	key, err := c.store.Key.Query(authKey)
+	if err != nil || key == nil {
+		return "", errors.New("口令不存在或已被删除")
+	}
+	if key.Num <= 0 {
+		return "", errors.New("该口令可用次数已用完")
+	}
+	if err := c.store.Key.SubNum(key.Username); err != nil {
+		return "", err
+	}
+	return key.Username, nil
+}
+
+// RefundManagedKey 当 Apple API / 证书生成失败时退回 1 次可用次数
+func (c *CertPortal) RefundManagedKey(authKey string) {
+	certKeyDeductMu.Lock()
+	defer certKeyDeductMu.Unlock()
+
+	key, err := c.store.Key.Query(authKey)
+	if err != nil || key == nil {
+		return
+	}
+	_ = c.store.Key.UpdateNum(key.Username, key.Num+1)
+}
+
 // CreateUDIDToken 生成一次性 UDID 回调令牌（15 分钟有效）
-func CreateUDIDToken() (string, error) {
+func CreateUDIDToken(authKey, username string, isStatic bool) (string, error) {
 	buf := make([]byte, 24)
 	if _, err := rand.Read(buf); err != nil {
 		return "", err
@@ -73,29 +149,37 @@ func CreateUDIDToken() (string, error) {
 	token := hex.EncodeToString(buf)
 	now := time.Now()
 	certTokenMu.Lock()
-	for k, exp := range certTokens {
-		if now.After(exp) {
+	for k, entry := range certTokens {
+		if now.After(entry.ExpiresAt) {
 			delete(certTokens, k)
 		}
 	}
-	certTokens[token] = now.Add(15 * time.Minute)
+	certTokens[token] = certTokenEntry{
+		ExpiresAt:   now.Add(15 * time.Minute),
+		KeyAuthKey:  authKey,
+		KeyUsername: username,
+		IsStaticKey: isStatic,
+	}
 	certTokenMu.Unlock()
 	return token, nil
 }
 
-// ConsumeUDIDToken 核销一次性 UDID 回调令牌
-func ConsumeUDIDToken(token string) bool {
+// ConsumeUDIDToken 核销一次性 UDID 回调令牌并返回关联口令信息
+func ConsumeUDIDToken(token string) (certTokenEntry, bool) {
 	if token == "" {
-		return false
+		return certTokenEntry{}, false
 	}
 	certTokenMu.Lock()
 	defer certTokenMu.Unlock()
-	exp, ok := certTokens[token]
+	entry, ok := certTokens[token]
 	if !ok {
-		return false
+		return certTokenEntry{}, false
 	}
 	delete(certTokens, token)
-	return time.Now().Before(exp)
+	if time.Now().After(entry.ExpiresAt) {
+		return certTokenEntry{}, false
+	}
+	return entry, true
 }
 
 // GetCertBundle 获取未过期的证书打包结果
@@ -163,7 +247,6 @@ func (c *CertPortal) ProvisionForUDID(udid string) (*CertBundle, error) {
 		ExpiresAt:     time.Now().Add(30 * time.Minute),
 	}
 
-	// 若后台已上传 Feather IPA，则使用同一份描述文件同步触发异步签名
 	if featherIPA := c.findFeatherIPA(); featherIPA != nil {
 		featherProfileUUID := uuid.New().String()
 		featherProvisionPath := path.Join(conf.Apple.TemporaryFilePath, featherProfileUUID, "mobileprovision.mobileprovision")
