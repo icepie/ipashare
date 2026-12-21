@@ -1,26 +1,16 @@
 package ipa
 
 import (
+	"regexp"
 	"strings"
 )
 
-func ParseUDID(data []byte) string {
-	return getBetweenStr(string(data), `<key>UDID</key>
-	<string>`, `</string>
-	<key>VERSION</key>`)
-}
+var udidRegex = regexp.MustCompile(`<key>\s*UDID\s*</key>\s*<string>\s*([0-9A-Fa-f-]+)\s*</string>`)
 
-func getBetweenStr(str, start, end string) string {
-	n := strings.Index(str, start)
-	if n == -1 {
-		n = 0
+func ParseUDID(data []byte) string {
+	m := udidRegex.FindStringSubmatch(string(data))
+	if len(m) < 2 {
+		return ""
 	}
-	n += len(start)
-	str = string([]byte(str)[n:])
-	m := strings.Index(str, end)
-	if m == -1 {
-		m = len(str)
-	}
-	str = string([]byte(str)[:m])
-	return str
+	return strings.TrimSpace(m[1])
 }

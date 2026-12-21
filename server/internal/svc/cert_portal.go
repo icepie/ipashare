@@ -326,8 +326,7 @@ func (c *CertPortal) resolveOrBindDevice(udid string) (string, *model.AppleDevel
 		if !ok {
 			devicesResponse, err = authorize.AddAvailableDevice(udid)
 			if err != nil {
-				_ = c.store.AppleDeveloper.UpdateSetup(appleDeveloper.Iss, appleDeveloper.Limit, false)
-				continue
+				return "", nil, err
 			}
 			err = c.store.AppleDevice.Create(&model.AppleDevice{
 				UDID:        udid,
