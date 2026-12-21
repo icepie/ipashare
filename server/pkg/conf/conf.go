@@ -16,6 +16,7 @@ type config struct {
 
 type server struct {
 	URL          string `mapstructure:"URL"`
+	CertType     string `mapstructure:"CERTTYPE"`
 	MaxJob       int    `mapstructure:"MAXJOB"`
 	CleanOldData int    `mapstructure:"CLEANOLDDATA"`
 	RunMode      string `mapstructure:"RUNMODE"`
@@ -110,4 +111,33 @@ func setConfig() error {
 	Log = config.Log
 	Mysql = config.Mysql
 	return nil
+}
+
+// IsDistribution 是否使用 iOS Distribution (Ad Hoc) 证书模式
+func (s server) IsDistribution() bool {
+	return !strings.EqualFold(strings.TrimSpace(s.CertType), "IOS_DEVELOPMENT")
+}
+
+// EffectiveCertType 返回实际向 Apple API 申请的证书类型
+func (s server) EffectiveCertType() string {
+	if s.IsDistribution() {
+		return "IOS_DISTRIBUTION"
+	}
+	return "IOS_DEVELOPMENT"
+}
+
+// EffectiveProfileType 返回实际向 Apple API 申请的描述文件类型
+func (s server) EffectiveProfileType() string {
+	if s.IsDistribution() {
+		return "IOS_APP_ADHOC"
+	}
+	return "IOS_APP_DEVELOPMENT"
+}
+
+// MaxCertCount 返回当前证书类型在 Apple 个人开发者账号下的上限
+func (s server) MaxCertCount() int {
+	if s.IsDistribution() {
+		return 3
+	}
+	return 2
 }

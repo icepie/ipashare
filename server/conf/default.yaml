@@ -2,6 +2,8 @@
 SERVER:
   # https 域名，必填
   URL: https://example.com
+  # 证书类型: IOS_DISTRIBUTION (Ad Hoc) 或 IOS_DEVELOPMENT
+  CERTTYPE: IOS_DISTRIBUTION
   # 签名任务并发量
   MAXJOB: 10
   # 清理旧数据倒计时（小时）

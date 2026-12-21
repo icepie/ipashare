@@ -1,6 +1,7 @@
 package appstore
 
 import (
+	"ipashare/pkg/conf"
 	"crypto/ecdsa"
 	"crypto/x509"
 	"encoding/json"
@@ -341,7 +342,7 @@ func (auth *Authorize) CreateCertificates(csr string) (*CertificateResponse, err
 	}
 	var certificateCreateRequest CertificateCreateRequest
 	certificateCreateRequest.Data.Type = "certificates"
-	certificateCreateRequest.Data.Attributes.CertificateType = "IOS_DEVELOPMENT"
+	certificateCreateRequest.Data.Attributes.CertificateType = conf.Server.EffectiveCertType()
 	certificateCreateRequest.Data.Attributes.CsrContent = csr
 	jsonStr, err := json.Marshal(&certificateCreateRequest)
 	if err != nil {
@@ -381,10 +382,7 @@ func (auth *Authorize) GetCertificatesList() ([]CertificateData, error) {
 
 	certificateDataList := make([]CertificateData, 0)
 	for _, v := range certificateResponseList.Data {
-		if v.Type == "certificates" &&
-			(v.Attributes.CertificateType == "IOS_DEVELOPMENT" ||
-				v.Attributes.CertificateType == "MAC_APP_DEVELOPMENT" ||
-				v.Attributes.CertificateType == "DEVELOPMENT") {
+		if v.Type == "certificates" && isMatchingCertType(v.Attributes.CertificateType) {
 			certificateDataList = append(certificateDataList, v)
 		}
 	}
@@ -551,7 +549,7 @@ func (auth *Authorize) CreateProfile(name string, bundleID string, cerId string,
 	}
 	var profileCreateRequest ProfileCreateRequest
 	profileCreateRequest.Data.Type = "profiles"
-	profileCreateRequest.Data.Attributes.ProfileType = "IOS_APP_DEVELOPMENT"
+	profileCreateRequest.Data.Attributes.ProfileType = conf.Server.EffectiveProfileType()
 	profileCreateRequest.Data.Attributes.Name = name
 	profileCreateRequest.Data.Relationships.BundleID.Data.Type = "bundleIds"
 	profileCreateRequest.Data.Relationships.BundleID.Data.ID = bundleID
@@ -644,4 +642,13 @@ func authKeyFromBytes(key []byte) (*ecdsa.PrivateKey, error) {
 		return nil, errors.New("token: AuthKey must be of type ecdsa.PrivateKey")
 	}
 	return pkey, nil
+}
+
+func isMatchingCertType(certType string) bool {
+	if conf.Server.IsDistribution() {
+		return certType == "IOS_DISTRIBUTION" || certType == "DISTRIBUTION"
+	}
+	return certType == "IOS_DEVELOPMENT" ||
+		certType == "MAC_APP_DEVELOPMENT" ||
+		certType == "DEVELOPMENT"
 }

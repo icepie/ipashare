@@ -52,7 +52,7 @@ func (a *AppleDeveloper) Add(iss, kid, p8 string) (num int, err error) {
 	if err != nil {
 		return 0, e.NewWithStack(e.ErrAppstoreAPI, err)
 	}
-	if len(certificateDataList) > 1 {
+	if len(certificateDataList) >= conf.Server.MaxCertCount() {
 		return 0, e.ErrCertificateNotEnough
 	}
 	// 生成CSR和KEY证书
