@@ -1,7 +1,7 @@
 FROM golang:1.21-bookworm AS builder-server
 COPY server/. /root/togettoyou/
 WORKDIR /root/togettoyou/
-RUN go test -v -mod=vendor -run TestCertTypeModes ./pkg/appstore/... \
+RUN go test -v -mod=vendor -run TestCertTypeModes ./pkg/appstore/... && go test -v -mod=vendor -run "TestValidateCertKeyAndTokens|TestBuildCertBundleZip" ./internal/svc/... \
     && CGO_ENABLED=1 go build -v -mod=vendor -o ipashare cmd/server/main.go
 
 FROM node:16.17.1-alpine AS builder-web

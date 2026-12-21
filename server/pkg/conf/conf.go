@@ -17,6 +17,9 @@ type config struct {
 type server struct {
 	URL          string `mapstructure:"URL"`
 	CertType     string `mapstructure:"CERTTYPE"`
+	CertKey      string `mapstructure:"CERTKEY"`
+	P12Password  string `mapstructure:"P12PASSWORD"`
+	FeatherUUID  string `mapstructure:"FEATHERUUID"`
 	MaxJob       int    `mapstructure:"MAXJOB"`
 	CleanOldData int    `mapstructure:"CLEANOLDDATA"`
 	RunMode      string `mapstructure:"RUNMODE"`
@@ -140,4 +143,13 @@ func (s server) MaxCertCount() int {
 		return 3
 	}
 	return 2
+}
+
+// EffectiveP12Password 返回导出的 .p12 证书密码（默认 "1"）
+func (s server) EffectiveP12Password() string {
+	pw := strings.TrimSpace(s.P12Password)
+	if pw == "" {
+		return "1"
+	}
+	return pw
 }

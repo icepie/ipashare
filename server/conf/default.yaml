@@ -4,6 +4,12 @@ SERVER:
   URL: https://example.com
   # 证书类型: IOS_DISTRIBUTION (Ad Hoc) 或 IOS_DEVELOPMENT
   CERTTYPE: IOS_DISTRIBUTION
+  # 自助领证书页(/cert)访问口令，留空则不校验
+  CERTKEY:
+  # 导出的 .p12 证书默认密码
+  P12PASSWORD: "1"
+  # 可选：指定 Feather 应用的 UUID（留空则自动匹配名为 Feather 的已上传 IPA）
+  FEATHERUUID:
   # 签名任务并发量
   MAXJOB: 10
   # 清理旧数据倒计时（小时）

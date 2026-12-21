@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>设备绑定成功 - 领取专属签名证书</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 20px 14px 40px;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
+      background: #f5f5f7; color: #1d1d1f;
+    }
+    .wrap { max-width: 480px; margin: 0 auto; }
+    .card {
+      background: #fff; border-radius: 18px; padding: 20px 18px;
+      box-shadow: 0 6px 24px rgba(0,0,0,0.06); margin-bottom: 14px;
+    }
+    .badge {
+      display: inline-block; background: #e8f7ee; color: #137333;
+      font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 99px;
+      margin-bottom: 8px;
+    }
+    h1 { font-size: 20px; margin: 0 0 6px; }
+    h2 { font-size: 16px; margin: 0 0 10px; }
+    .kv {
+      background: #f5f5f7; border-radius: 10px; padding: 10px 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px; word-break: break-all; display: flex;
+      justify-content: space-between; align-items: center; gap: 8px;
+      margin-bottom: 10px;
+    }
+    .copy-btn {
+      flex-shrink: 0; background: #e5e5ea; color: #1d1d1f; border: none;
+      border-radius: 8px; padding: 6px 10px; font-size: 12px; font-weight: 600;
+      cursor: pointer;
+    }
+    .btn {
+      display: block; width: 100%; text-align: center; text-decoration: none;
+      padding: 13px 14px; border-radius: 12px; font-size: 15px; font-weight: 600;
+      margin-bottom: 10px; border: none; cursor: pointer;
+    }
+    .btn-primary { background: #0071e3; color: #fff; }
+    .btn-green { background: #248a3d; color: #fff; }
+    .btn-secondary { background: #f2f2f7; color: #1d1d1f; }
+    .btn-disabled { background: #d1d1d6; color: #6e6e73; pointer-events: none; }
+    .muted { font-size: 12px; color: #6e6e73; line-height: 1.6; margin: 6px 0 0; }
+    ol { padding-left: 18px; margin: 6px 0 0; font-size: 13px; color: #424245; line-height: 1.75; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <div class="badge">✅ 设备已自动绑定（Ad Hoc 365天免开发者模式）</div>
+      <h1>你的专属证书已就绪</h1>
+      <div class="kv">
+        <span>UDID: <b id="udidVal">{{ .UDID }}</b></span>
+        <button class="copy-btn" onclick="copyText('udidVal', this)">复制</button>
+      </div>
+      <div class="kv">
+        <span>P12 密码: <b id="pwVal">{{ .P12Password }}</b></span>
+        <button class="copy-btn" onclick="copyText('pwVal', this)">复制</button>
+      </div>
+      <p class="muted">为保障安全，本页下载链接将于 <b>{{ .ExpiresAt }}</b> 自动销毁，请及时保存。</p>
+    </div>
+
+    {{ if .HasFeather }}
+    <div class="card">
+      <h2>第一步：一键安装开源签名器 Feather</h2>
+      <a id="featherBtn" class="btn btn-disabled" href="javascript:void(0)">正在为你的设备签名 Feather，请稍候…</a>
+      <p id="featherTip" class="muted">正在后台使用你的专属描述文件进行 Ad Hoc 签名（约 5～15 秒），完成后按钮自动亮起。</p>
+    </div>
+    {{ end }}
+
+    <div class="card">
+      <h2>第二步：下载你的专属证书文件</h2>
+      <a class="btn btn-primary" href="{{ .ZipURL }}">📦 一键打包下载 (.zip 含 p12 + 描述文件)</a>
+      <a class="btn btn-secondary" href="{{ .P12URL }}">🔑 单独下载证书 (cert.p12)</a>
+      <a class="btn btn-secondary" href="{{ .ProvisionURL }}">📄 单独下载描述文件 (profile.mobileprovision)</a>
+    </div>
+
+    <div class="card">
+      <h2>第三步：在 Feather 中导入并自签任意 IPA</h2>
+      <ol>
+        <li>点击桌面刚装好的 <b>Feather</b>（无需开启开发者模式，直接可打开）。</li>
+        <li>在 Feather 中进入 <b>设置 → 证书 → 添加（+）</b>。</li>
+        <li>分别导入刚才下载的 <b>profile.mobileprovision</b> 与 <b>cert.p12</b>（若下载了 zip，在 iPhone「文件」App 点一下即可解压），证书密码填 <b>{{ .P12Password }}</b>。</li>
+        <li>之后下载任意 <b>.ipa</b> 文件导入 Feather，即可在手机本地随时签名安装！</li>
+      </ol>
+    </div>
+  </div>
+
+  <script>
+    function copyText(id, btn) {
+      var text = document.getElementById(id).innerText;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(function() {
+          btn.innerText = '已复制';
+          setTimeout(function() { btn.innerText = '复制'; }, 1500);
+        });
+      }
+    }
+
+    {{ if .HasFeather }}
+    (function pollFeather() {
+      fetch("{{ .StatusURL }}")
+        .then(function(r) { return r.json(); })
+        .then(function(d) {
+          var btn = document.getElementById("featherBtn");
+          var tip = document.getElementById("featherTip");
+          if (d.status === "ready") {
+            btn.className = "btn btn-green";
+            btn.href = d.install_url;
+            btn.innerText = "🚀 一键安装 " + (d.name || "Feather") + (d.version ? " v" + d.version : "");
+            tip.innerText = "签名已完成！点击上方按钮并在弹窗选择「安装」，回到桌面即可看到安装进度。";
+          } else if (d.status === "failed") {
+            btn.className = "btn btn-disabled";
+            btn.innerText = "Feather 签名失败";
+            tip.innerText = "错误原因：" + (d.msg || "未知错误");
+          } else if (d.status === "pending") {
+            setTimeout(pollFeather, 2000);
+          }
+        })
+        .catch(function() { setTimeout(pollFeather, 3000); });
+    })();
+    {{ end }}
+  </script>
+</body>
+</html>

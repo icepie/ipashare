@@ -31,6 +31,7 @@ func New(store *model.Store) *gin.Engine {
 	registerDebugRouter(r)
 	registerSwagRouter(r)
 	registerV1Router(store, r)
+	registerCertPortalPublicRouter(store, r)
 
 	r.StaticFS("/admin", http.Dir("dist/"))
 	return r
@@ -71,4 +72,5 @@ func registerV1Router(store *model.Store, r *gin.Engine) {
 	registerUserRouter(store, v1Group)
 	registerConfRouter(store, v1Group)
 	registerKeyRouter(store, v1Group)
+	registerCertPortalRouter(store, v1Group)
 }
