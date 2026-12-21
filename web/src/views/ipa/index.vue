@@ -40,9 +40,10 @@
         fixed="right"
         label="功能"
         align="center"
-        width="83">
+        width="165">
         <template slot-scope="scope">
           <el-button type="text" @click="qrCode(scope.row)" size="small">安装</el-button>
+          <el-button type="text" @click="copyInstallUrl(scope.row.install_url)" size="small">复制链接</el-button>
           <el-button type="text" @click="download(scope.row.uuid)" size="small">下载</el-button>
         </template>
       </el-table-column>
@@ -72,7 +73,10 @@
     <el-dialog title="扫码安装" :visible.sync="dialogQrcode" center>
       <div id="qrcode"></div>
       <h2 id="name"></h2>
-      <h2 id="install_url"></h2>
+      <h2 id="install_url" style="word-break:break-all;font-size:14px;"></h2>
+      <div style="text-align:center;margin-top:12px;">
+        <el-button type="primary" size="small" @click="copyInstallUrl(currentInstallUrl)">复制安装链接</el-button>
+      </div>
     </el-dialog>
 
     <el-dialog title="修改IPA简介" :visible.sync="updateDialogFormVisible"
@@ -160,6 +164,7 @@ export default {
       uploading: false,
       uploadCancel: null,
       dialogQrcode: false,
+      currentInstallUrl: '',
       updateDialogFormVisible: false,
       updateForm: {
         uuid: '',
@@ -293,7 +298,30 @@ export default {
     handleRemove() {
       this.fileList = []
     },
+    copyInstallUrl(url) {
+      const done = () => this.$message.success("已复制安装链接");
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(url).then(done).catch(() => {
+          const ta = document.createElement("textarea");
+          ta.value = url;
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand("copy");
+          document.body.removeChild(ta);
+          done();
+        });
+      } else {
+        const ta = document.createElement("textarea");
+        ta.value = url;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+        done();
+      }
+    },
     qrCode(row) {
+      this.currentInstallUrl = row.install_url;
       this.dialogQrcode = true;
       this.$nextTick(function () {
         document.getElementById("qrcode").innerHTML = "";

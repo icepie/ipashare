@@ -36,8 +36,10 @@
         fixed="right"
         label="操作"
         align="center"
-        width="180">
+        width="300">
         <template slot-scope="scope">
+          <el-button type="text" @click="copyCertLink(scope.row)" size="small">复制领证书链接</el-button>
+          <el-button type="text" @click="showCertQrCode(scope.row)" size="small">二维码</el-button>
           <el-button type="text" @click="updateDialog(scope.row)" size="small">修改</el-button>
           <el-button type="text" @click="del(scope.row.username)" size="small">删除</el-button>
         </template>
@@ -54,6 +56,14 @@
       layout="total, sizes, prev, pager, next, jumper"
       :total="total">
     </el-pagination>
+
+    <el-dialog title="自助领证书二维码（Safari 扫码直达）" :visible.sync="dialogQrcode" width="460px" center>
+      <div style="display:flex;flex-direction:column;align-items:center;gap:14px;">
+        <div id="cert-qrcode"></div>
+        <div style="word-break:break-all;font-size:13px;color:#606266;text-align:center;">{{ currentCertLink }}</div>
+        <el-button type="primary" size="small" @click="copyText(currentCertLink, '已复制领证书链接')">复制链接</el-button>
+      </div>
+    </el-dialog>
 
     <el-dialog title="修改密钥可用个数" :visible.sync="updateDialogFormVisible"
                :show-close="false"
@@ -106,6 +116,7 @@ import {addKey, delKey, keyList, updateKey} from "@/api/key";
 import {getKeyConf, setKeyConf} from "@/api/conf";
 import {Loading} from 'element-ui';
 import {v4 as uuidv4} from 'uuid';
+import QRCode from 'qrcodejs2';
 
 export default {
   name: 'Key',
@@ -123,11 +134,12 @@ export default {
       form: {
         username: '',
         password: '',
-        num: 0,
+        num: 1,
       },
       uploading: false,
       uploadCancel: null,
       dialogQrcode: false,
+      currentCertLink: '',
       updateDialogFormVisible: false,
       updateForm: {
         username: '',
@@ -139,9 +151,54 @@ export default {
     this.getListFilter()
   },
   methods: {
+    buildCertLink(row) {
+      return `${window.location.origin}/cert?u=${encodeURIComponent(row.username)}&p=${encodeURIComponent(row.password)}`;
+    },
+    copyText(text, successMsg) {
+      const done = () => this.$message.success(successMsg || '已复制到剪贴板');
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(done).catch(() => this.fallbackCopy(text, done));
+      } else {
+        this.fallbackCopy(text, done);
+      }
+    },
+    fallbackCopy(text, onSuccess) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      try {
+        document.execCommand('copy');
+        onSuccess();
+      } catch (e) {
+        this.$message.error('复制失败，请手动复制');
+      } finally {
+        document.body.removeChild(ta);
+      }
+    },
+    copyCertLink(row) {
+      this.copyText(this.buildCertLink(row), '已复制领证书直达链接');
+    },
+    showCertQrCode(row) {
+      this.currentCertLink = this.buildCertLink(row);
+      this.dialogQrcode = true;
+      this.$nextTick(() => {
+        const el = document.getElementById('cert-qrcode');
+        if (el) {
+          el.innerHTML = '';
+          new QRCode(el, {
+            width: 180,
+            height: 180,
+            text: this.currentCertLink,
+          });
+        }
+      });
+    },
     changeKeyEnable() {
       let msg = ''
-      console.log(this.enable_key)
       if (this.enable_key) {
         msg = '即将开启密钥功能, 后续扫码下载需要验证密钥, 是否继续?'
       } else {
@@ -169,7 +226,6 @@ export default {
     },
     getListFilter() {
       keyList(this.queryInfo).then(res => {
-        console.log(res);
         if (res.code === 0) {
           this.List = res.data.data
           this.total = res.data.total
@@ -180,7 +236,6 @@ export default {
         console.log(err);
       })
       getKeyConf().then(res => {
-        console.log(res);
         if (res.code === 0) {
           this.enable_key = res.data.enable_key
         } else {
@@ -211,7 +266,7 @@ export default {
       this.form = {
         username: uuidv4(),
         password: uuidv4(),
-        num: this.form.num,
+        num: this.form.num || 1,
       }
     },
     createKey() {
@@ -276,7 +331,7 @@ export default {
       this.form = {
         username: '',
         password: '',
-        num: 0,
+        num: 1,
       }
       this.dialogFormVisible = false
       this.uploading = false
